@@ -289,7 +289,7 @@
     sendButton.disabled = true; sendButton.textContent = "Creating room…";
     try {
       await openSocket(role, roomCode);
-      createPeerConnection();
+      await createPeerConnection();
       showSession("send", '<div class="session-title">SHARE THIS CODE WITH YOUR OTHER DEVICE</div><div class="share-code">' + roomCode + '</div><div class="session-actions"><button class="mini-button" id="copy-code">Copy code</button><button class="mini-button" id="cancel-send">Cancel</button></div><div class="status-line">Waiting for receiver to connect…</div>');
       document.getElementById("copy-code").addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(roomCode); notice("send-notice", "Sharing code copied."); }
@@ -309,7 +309,7 @@
     receiveButton.disabled = true; receiveButton.textContent = "Connecting…";
     try {
       await openSocket(role, roomCode);
-      createPeerConnection();
+      await createPeerConnection();
       showSession("receive", '<div class="session-title">PAIRING CODE ACCEPTED</div><div class="status-line">Waiting for the sender…</div>');
       receiveButton.classList.add("hidden");
     } catch (error) {
