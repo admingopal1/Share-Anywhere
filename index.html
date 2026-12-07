@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090b16">
+  <meta name="description" content="Share files between your devices with Share Anywhere.">
+  <title>Share Anywhere — Share files, anywhere</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Share Anywhere home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 28 10.3v11.4L16 28.5 4 21.7V10.3L16 3.5Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 16h12m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Share<span class="brand-light">Anywhere</span></span></a>
+    <nav><a class="nav-link active" href="#home">Home</a><a class="nav-link" href="#how">How it works</a><a class="nav-link" href="#about">About</a></nav>
+    <a class="top-cta" href="#transfer">Start sharing <span>↗</span></a>
+  </header>
+  <main id="home">
+    <section class="hero">
+      <div class="eyebrow"><span class="live-dot"></span> SIMPLE. PRIVATE. DEVICE TO DEVICE.</div>
+      <h1>Your files.<br><span>Any device. Anywhere.</span></h1>
+      <p class="hero-copy">A simpler way to move files between your devices. No cables, no complicated setup — just share.</p>
+      <a class="primary-button" href="#transfer">Start sharing <span>→</span></a>
+      <div class="trust-row"><span>✦ Easy to use</span><i></i><span>✦ No account needed</span><i></i><span>✦ Works in your browser</span></div>
+    </section>
+    <section class="transfer-card" id="transfer">
+      <div class="card-heading"><div><div class="eyebrow small">GET STARTED</div><h2>What would you like to do?</h2></div><span class="secure-pill"><span>●</span> Secure sharing</span></div>
+      <div class="tabs" role="tablist"><button class="tab active" id="send-tab" role="tab" aria-selected="true" data-mode="send"><span>↑</span> Send files</button><button class="tab" id="receive-tab" role="tab" aria-selected="false" data-mode="receive"><span>↓</span> Receive files</button></div>
+      <div class="mode-panel" id="send-panel">
+        <label class="dropzone" for="file-input"><span class="upload-icon">↑</span><strong>Choose files to send</strong><span>or drag and drop them here</span><small>Any file type · Select one or more files</small><input id="file-input" type="file" multiple hidden></label>
+        <div class="selected-files" id="selected-files" aria-live="polite"></div>
+        <button class="action-button" id="send-button" disabled>Continue <span>→</span></button>
+        <p class="notice" id="send-notice">File transfer connection is not enabled yet. This is the first website preview.</p>
+      </div>
+      <div class="mode-panel hidden" id="receive-panel">
+        <div class="receive-icon">⌁</div><h3>Have a sharing code?</h3><p class="muted">Enter the code shown on the sending device.</p>
+        <div class="code-inputs" aria-label="Six digit sharing code"><input inputmode="numeric" maxlength="1" aria-label="Digit 1"><input inputmode="numeric" maxlength="1" aria-label="Digit 2"><input inputmode="numeric" maxlength="1" aria-label="Digit 3"><span class="code-dash">—</span><input inputmode="numeric" maxlength="1" aria-label="Digit 4"><input inputmode="numeric" maxlength="1" aria-label="Digit 5"><input inputmode="numeric" maxlength="1" aria-label="Digit 6"></div>
+        <button class="action-button" id="receive-button">Connect <span>→</span></button>
+        <p class="notice" id="receive-notice">Code pairing will become active after the transfer service is connected.</p>
+      </div>
+      <div class="card-foot"><span>✧ Your files stay on your devices</span><span>Built for simple sharing</span></div>
+    </section>
+    <section class="how-section" id="how"><div class="eyebrow small">MADE TO BE SIMPLE</div><h2>Sharing should be <span>effortless.</span></h2><div class="steps"><article><b>01</b><div class="step-icon">↑</div><h3>Choose your files</h3><p>Select the photos, videos or documents you want to share.</p></article><article><b>02</b><div class="step-icon">⌁</div><h3>Connect devices</h3><p>Pair your devices with a simple one-time sharing code.</p></article><article><b>03</b><div class="step-icon">↓</div><h3>Receive and save</h3><p>Accept the transfer and save your files on the other device.</p></article></div></section>
+    <section class="about-strip" id="about"><div><div class="eyebrow small">SHARE WITHOUT THE FUSS</div><h2>One simple place<br>to share your files.</h2></div><p>Share Anywhere is being built to make moving files between your own devices feel easy. Open the site, connect, and share.</p></section>
+  </main>
+  <footer><a class="brand footer-brand" href="#"><span class="brand-mark">↗</span><span>Share<span class="brand-light">Anywhere</span></span></a><span>Share Files. Anywhere. Anytime.</span><span>© 2026 Share Anywhere</span></footer>
+  <script src="script.js"></script>
+</body>
+</html>
