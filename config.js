@@ -1,2 +1,4 @@
-/* Set this to the wss:// URL shown after deploying cloudflare/worker.js. */
-window.SHARE_SIGNALING_URL = "wss://YOUR-CLOUDFLARE-WORKER.workers.dev";
+/* After deploying cloudflare/worker.js, paste its secure WebSocket URL here.
+   Example: wss://share-anywhere-signal.YOUR-SUBDOMAIN.workers.dev/signal
+*/
+window.SHARE_SIGNALING_URL = "";
