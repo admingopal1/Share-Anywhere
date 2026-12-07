@@ -76,7 +76,6 @@
     });
   }
   function createPeerConnection() {
-    diagnostics = [];
     noteDiagnostic("PeerConnection created; ICE servers: Google STUN only");
     pc = new RTCPeerConnection(RTC_CONFIG);
     pc.onicegatheringstatechange = () => noteDiagnostic("ICE gathering=" + pc.iceGatheringState);
@@ -271,7 +270,7 @@
   });
   sendButton.addEventListener("click", async () => {
     if (!files.length) return;
-    closeSession(); role = "sender"; roomCode = makeCode();
+    closeSession(); diagnostics = []; lastStatus = {}; role = "sender"; roomCode = makeCode();
     sendButton.disabled = true; sendButton.textContent = "Creating room…";
     try {
       await openSocket(role, roomCode);
@@ -291,7 +290,7 @@
   receiveButton.addEventListener("click", async () => {
     const code = codeInputs.map(input => input.value).join("");
     if (!/^\d{6}$/.test(code)) { notice("receive-notice", "Please enter all six digits of the sharing code.", true); return; }
-    closeSession(); role = "receiver"; roomCode = code;
+    closeSession(); diagnostics = []; lastStatus = {}; role = "receiver"; roomCode = code;
     receiveButton.disabled = true; receiveButton.textContent = "Connecting…";
     try {
       await openSocket(role, roomCode);
