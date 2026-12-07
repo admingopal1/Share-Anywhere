@@ -22,6 +22,15 @@
   let transferBusy = false;
   let diagnostics = [];
   let lastStatus = {};
+  const candidateCounts = { local: { host: 0, srflx: 0, relay: 0, prflx: 0, unknown: 0 }, remote: { host: 0, srflx: 0, relay: 0, prflx: 0, unknown: 0 }, remoteAddErrors: 0 };
+  function resetCandidateCounts() {
+    for (const side of ["local", "remote"]) for (const type of ["host", "srflx", "relay", "prflx", "unknown"]) candidateCounts[side][type] = 0;
+    candidateCounts.remoteAddErrors = 0;
+  }
+  function candidateSummary() {
+    const fmt = x => "host=" + x.host + ", srflx=" + x.srflx + ", relay=" + x.relay + ", prflx=" + x.prflx + ", unknown=" + x.unknown;
+    return "Local ICE: " + fmt(candidateCounts.local) + " | Remote ICE: " + fmt(candidateCounts.remote) + " | Remote add errors=" + candidateCounts.remoteAddErrors;
+  }
   function noteDiagnostic(message) {
     diagnostics.push(new Date().toLocaleTimeString() + " " + message);
     diagnostics = diagnostics.slice(-8);
@@ -83,16 +92,18 @@
     pc.onicecandidate = event => {
       if (event.candidate) {
         const match = / typ (host|srflx|relay|prflx) /.exec(event.candidate.candidate);
-        noteDiagnostic("ICE candidate=" + (match ? match[1] : "unknown"));
+        const type = match ? match[1] : "unknown";
+        candidateCounts.local[type]++;
+        noteDiagnostic("Local ICE candidate=" + type);
         sendSignal({ type: "ice", candidate: event.candidate });
-      } else noteDiagnostic("ICE candidate gathering complete");
+      } else noteDiagnostic("ICE candidate gathering complete; " + candidateSummary());
     };
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       const id = role === "sender" ? "send-notice" : "receive-notice";
       noteDiagnostic("Peer connection=" + state);
       if (state === "connected") notice(id, "Devices connected. Direct transfer is ready.");
-      if (state === "failed") notice(id, "Direct connection failed on this network. Try another Wi-Fi or hotspot.", true);
+      if (state === "failed") notice(id, "Direct connection failed. " + candidateSummary(), true);
       if (state === "disconnected") notice(id, "Connection interrupted. Keep both devices online.", true);
     };
     if (role === "sender") {
@@ -133,7 +144,11 @@
       } catch (e) { notice(noticeId, "Connection negotiation failed: " + e.message, true); }
     } else if (msg.type === "ice" && msg.candidate) {
       if (pc && pc.remoteDescription) {
-        try { await pc.addIceCandidate(msg.candidate); } catch {}
+        try {
+          await pc.addIceCandidate(msg.candidate);
+          const match = / typ (host|srflx|relay|prflx) /.exec(msg.candidate.candidate || "");
+          candidateCounts.remote[match ? match[1] : "unknown"]++;
+        } catch (e) { candidateCounts.remoteAddErrors++; noteDiagnostic("Remote ICE add failed: " + e.message); }
       } else remoteCandidates.push(msg.candidate);
     } else if (msg.type === "room-full" || msg.type === "room-missing" || msg.type === "room-expired" || msg.type === "error") {
       notice(noticeId, msg.message || "This sharing room is unavailable.", true);
@@ -270,7 +285,7 @@
   });
   sendButton.addEventListener("click", async () => {
     if (!files.length) return;
-    closeSession(); diagnostics = []; lastStatus = {}; role = "sender"; roomCode = makeCode();
+    closeSession(); diagnostics = []; lastStatus = {}; resetCandidateCounts(); role = "sender"; roomCode = makeCode();
     sendButton.disabled = true; sendButton.textContent = "Creating room…";
     try {
       await openSocket(role, roomCode);
@@ -290,7 +305,7 @@
   receiveButton.addEventListener("click", async () => {
     const code = codeInputs.map(input => input.value).join("");
     if (!/^\d{6}$/.test(code)) { notice("receive-notice", "Please enter all six digits of the sharing code.", true); return; }
-    closeSession(); diagnostics = []; lastStatus = {}; role = "receiver"; roomCode = code;
+    closeSession(); diagnostics = []; lastStatus = {}; resetCandidateCounts(); role = "receiver"; roomCode = code;
     receiveButton.disabled = true; receiveButton.textContent = "Connecting…";
     try {
       await openSocket(role, roomCode);
