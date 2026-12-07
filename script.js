@@ -20,10 +20,20 @@
   let roomCode = "";
   let receivedFile = null;
   let transferBusy = false;
+  let diagnostics = [];
+  let lastStatus = {};
+  function noteDiagnostic(message) {
+    diagnostics.push(new Date().toLocaleTimeString() + " " + message);
+    diagnostics = diagnostics.slice(-8);
+    const id = role === "sender" ? "send-notice" : "receive-notice";
+    const el = document.getElementById(id);
+    if (el && lastStatus[id]) el.textContent = lastStatus[id] + "\nDiagnostics: " + diagnostics.join(" | ");
+  }
 
   function notice(id, message, isError = false) {
     const el = document.getElementById(id);
-    el.textContent = message;
+    lastStatus[id] = message;
+    el.textContent = message + (diagnostics.length ? "\nDiagnostics: " + diagnostics.join(" | ") : "");
     el.classList.toggle("error", isError);
   }
   function setProgress(which, label, percent) {
@@ -56,8 +66,9 @@
       url.searchParams.set("role", nextRole);
       socket = new WebSocket(url.toString());
       const timeout = setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 12000);
-      socket.addEventListener("open", () => { clearTimeout(timeout); resolve(); }, { once: true });
-      socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Signaling server se connection nahi ho paya.")); }, { once: true });
+      socket.addEventListener("open", () => { clearTimeout(timeout); noteDiagnostic("Signaling WebSocket OPEN (" + nextRole + ")"); resolve(); }, { once: true });
+      socket.addEventListener("error", () => { clearTimeout(timeout); noteDiagnostic("Signaling WebSocket ERROR"); reject(new Error("Signaling server se connection nahi ho paya.")); }, { once: true });
+      socket.addEventListener("close", event => noteDiagnostic("Signaling WebSocket CLOSED code=" + event.code + (event.reason ? " reason=" + event.reason : "")));
       socket.addEventListener("message", event => handleSignal(event.data));
       socket.addEventListener("close", () => {
         if (pc && pc.connectionState !== "connected") notice(nextRole === "sender" ? "send-notice" : "receive-notice", "Connection closed. Please start again.", true);
@@ -65,11 +76,22 @@
     });
   }
   function createPeerConnection() {
+    diagnostics = [];
+    noteDiagnostic("PeerConnection created; ICE servers: Google STUN only");
     pc = new RTCPeerConnection(RTC_CONFIG);
-    pc.onicecandidate = event => { if (event.candidate) sendSignal({ type: "ice", candidate: event.candidate }); };
+    pc.onicegatheringstatechange = () => noteDiagnostic("ICE gathering=" + pc.iceGatheringState);
+    pc.oniceconnectionstatechange = () => noteDiagnostic("ICE connection=" + pc.iceConnectionState);
+    pc.onicecandidate = event => {
+      if (event.candidate) {
+        const match = / typ (host|srflx|relay|prflx) /.exec(event.candidate.candidate);
+        noteDiagnostic("ICE candidate=" + (match ? match[1] : "unknown"));
+        sendSignal({ type: "ice", candidate: event.candidate });
+      } else noteDiagnostic("ICE candidate gathering complete");
+    };
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       const id = role === "sender" ? "send-notice" : "receive-notice";
+      noteDiagnostic("Peer connection=" + state);
       if (state === "connected") notice(id, "Devices connected. Direct transfer is ready.");
       if (state === "failed") notice(id, "Direct connection failed on this network. Try another Wi-Fi or hotspot.", true);
       if (state === "disconnected") notice(id, "Connection interrupted. Keep both devices online.", true);
@@ -89,7 +111,8 @@
   }
   async function handleSignal(raw) {
     let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+    try { msg = JSON.parse(raw); } catch { noteDiagnostic("Received invalid signaling message"); return; }
+    noteDiagnostic("Signaling message received=" + (msg.type || "unknown"));
     const noticeId = role === "sender" ? "send-notice" : "receive-notice";
     if (msg.type === "peer-joined" && role === "sender") {
       notice(noticeId, "Receiver joined. Establishing secure device connection…");
