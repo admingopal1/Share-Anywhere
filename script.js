@@ -1,1 +1,284 @@
-const tabs=document.querySelectorAll('.tab');const sendPanel=document.getElementById('send-panel');const receivePanel=document.getElementById('receive-panel');tabs.forEach(tab=>tab.addEventListener('click',()=>{const send=tab.dataset.mode==='send';tabs.forEach(t=>{const active=t===tab;t.classList.toggle('active',active);t.setAttribute('aria-selected',String(active));});sendPanel.classList.toggle('hidden',!send);receivePanel.classList.toggle('hidden',send);}));const fileInput=document.getElementById('file-input');const selected=document.getElementById('selected-files');const sendButton=document.getElementById('send-button');fileInput.addEventListener('change',()=>{const files=[...fileInput.files];selected.textContent=files.length?files.map(f=>f.name+' ('+(f.size<1024*1024?(f.size/1024).toFixed(1)+' KB':(f.size/1024/1024).toFixed(1)+' MB')+')').join(' · '):'';sendButton.disabled=!files.length;});document.querySelectorAll('.code-inputs input').forEach((input,index,all)=>{input.addEventListener('input',()=>{input.value=input.value.replace(/\\D/g,'').slice(0,1);if(input.value&&all[index+1])all[index+1].focus();});input.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!input.value&&all[index-1])all[index-1].focus();});});document.getElementById('send-button').addEventListener('click',()=>{document.getElementById('send-notice').textContent='The interface is ready, but live device-to-device transfer needs the signaling and WebRTC service. No files have been uploaded.';});document.getElementById('receive-button').addEventListener('click',()=>{document.getElementById('receive-notice').textContent='Live pairing is not connected yet. The six-digit code field is a visual preview only.';});
+/* Share Anywhere: WebRTC peer-to-peer file transfer client. */
+(() => {
+  const SIGNAL_URL = window.SHARE_SIGNALING_URL || "";
+  const CHUNK_SIZE = 64 * 1024;
+  const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+  const tabs = document.querySelectorAll(".tab");
+  const sendPanel = document.getElementById("send-panel");
+  const receivePanel = document.getElementById("receive-panel");
+  const fileInput = document.getElementById("file-input");
+  const selected = document.getElementById("selected-files");
+  const sendButton = document.getElementById("send-button");
+  const receiveButton = document.getElementById("receive-button");
+  const codeInputs = [...document.querySelectorAll(".code-inputs input")];
+  let files = [];
+  let role = "";
+  let socket = null;
+  let pc = null;
+  let channel = null;
+  let remoteCandidates = [];
+  let roomCode = "";
+  let receivedFile = null;
+  let transferBusy = false;
+
+  function notice(id, message, isError = false) {
+    const el = document.getElementById(id);
+    el.textContent = message;
+    el.classList.toggle("error", isError);
+  }
+  function setProgress(which, label, percent) {
+    document.getElementById(which + "-progress").classList.remove("hidden");
+    document.getElementById(which + "-progress-label").textContent = label;
+    document.getElementById(which + "-progress-percent").textContent = Math.round(percent) + "%";
+    document.getElementById(which + "-progress-bar").style.width = Math.max(0, Math.min(100, percent)) + "%";
+  }
+  function showSession(which, html) {
+    const el = document.getElementById(which + "-session");
+    el.innerHTML = html;
+    el.classList.remove("hidden");
+  }
+  function makeCode() {
+    const bytes = new Uint32Array(1);
+    crypto.getRandomValues(bytes);
+    return String(bytes[0] % 1000000).padStart(6, "0");
+  }
+  function sendSignal(payload) {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+  }
+  function openSocket(nextRole, code) {
+    return new Promise((resolve, reject) => {
+      if (!SIGNAL_URL || !SIGNAL_URL.startsWith("wss://")) {
+        reject(new Error("Signaling backend abhi configure nahi hai. Cloudflare Worker URL config.js mein add karna hoga."));
+        return;
+      }
+      const url = new URL(SIGNAL_URL);
+      url.searchParams.set("code", code);
+      url.searchParams.set("role", nextRole);
+      socket = new WebSocket(url.toString());
+      const timeout = setTimeout(() => reject(new Error("Connection timeout. Please try again.")), 12000);
+      socket.addEventListener("open", () => { clearTimeout(timeout); resolve(); }, { once: true });
+      socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Signaling server se connection nahi ho paya.")); }, { once: true });
+      socket.addEventListener("message", event => handleSignal(event.data));
+      socket.addEventListener("close", () => {
+        if (pc && pc.connectionState !== "connected") notice(nextRole === "sender" ? "send-notice" : "receive-notice", "Connection closed. Please start again.", true);
+      });
+    });
+  }
+  function createPeerConnection() {
+    pc = new RTCPeerConnection(RTC_CONFIG);
+    pc.onicecandidate = event => { if (event.candidate) sendSignal({ type: "ice", candidate: event.candidate }); };
+    pc.onconnectionstatechange = () => {
+      const state = pc.connectionState;
+      const id = role === "sender" ? "send-notice" : "receive-notice";
+      if (state === "connected") notice(id, "Devices connected. Direct transfer is ready.");
+      if (state === "failed") notice(id, "Direct connection failed on this network. Try another Wi-Fi or hotspot.", true);
+      if (state === "disconnected") notice(id, "Connection interrupted. Keep both devices online.", true);
+    };
+    if (role === "sender") {
+      channel = pc.createDataChannel("share-anywhere-files");
+      configureSenderChannel(channel);
+    } else {
+      pc.ondatachannel = event => { channel = event.channel; configureReceiverChannel(channel); };
+    }
+  }
+  async function startOffer() {
+    if (!pc || pc.signalingState !== "stable") return;
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    sendSignal({ type: "offer", description: pc.localDescription });
+  }
+  async function handleSignal(raw) {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    const noticeId = role === "sender" ? "send-notice" : "receive-notice";
+    if (msg.type === "peer-joined" && role === "sender") {
+      notice(noticeId, "Receiver joined. Establishing secure device connection…");
+      try { await startOffer(); } catch (e) { notice(noticeId, e.message, true); }
+    } else if (msg.type === "offer" && role === "receiver") {
+      try {
+        await pc.setRemoteDescription(msg.description);
+        for (const candidate of remoteCandidates) await pc.addIceCandidate(candidate);
+        remoteCandidates = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendSignal({ type: "answer", description: pc.localDescription });
+      } catch (e) { notice(noticeId, "Could not establish connection: " + e.message, true); }
+    } else if (msg.type === "answer" && role === "sender") {
+      try {
+        await pc.setRemoteDescription(msg.description);
+        for (const candidate of remoteCandidates) await pc.addIceCandidate(candidate);
+        remoteCandidates = [];
+      } catch (e) { notice(noticeId, "Connection negotiation failed: " + e.message, true); }
+    } else if (msg.type === "ice" && msg.candidate) {
+      if (pc && pc.remoteDescription) {
+        try { await pc.addIceCandidate(msg.candidate); } catch {}
+      } else remoteCandidates.push(msg.candidate);
+    } else if (msg.type === "room-full" || msg.type === "room-missing" || msg.type === "room-expired" || msg.type === "error") {
+      notice(noticeId, msg.message || "This sharing room is unavailable.", true);
+      closeSession();
+    } else if (msg.type === "waiting" && role === "sender") {
+      notice(noticeId, "Waiting for the other device to enter this code…");
+    } else if (msg.type === "joined" && role === "receiver") {
+      notice(noticeId, "Code accepted. Connecting to sender…");
+    } else if (msg.type === "peer-left") {
+      notice(noticeId, "The other device disconnected.", true);
+    }
+  }
+  function configureSenderChannel(dc) {
+    dc.binaryType = "arraybuffer";
+    dc.bufferedAmountLowThreshold = 1024 * 1024;
+    dc.onopen = () => { notice("send-notice", "Connected! Sending files directly to the other device…"); sendFiles(); };
+    dc.onerror = () => notice("send-notice", "Transfer channel error. Please retry.", true);
+  }
+  function waitForBuffer(dc) {
+    if (dc.bufferedAmount < 4 * 1024 * 1024) return Promise.resolve();
+    return new Promise(resolve => dc.addEventListener("bufferedamountlow", resolve, { once: true }));
+  }
+  async function sendFiles() {
+    if (transferBusy || !channel || channel.readyState !== "open") return;
+    transferBusy = true;
+    const total = files.reduce((sum, file) => sum + file.size, 0);
+    let overall = 0;
+    try {
+      for (const file of files) {
+        channel.send(JSON.stringify({ type: "file-start", name: file.name, size: file.size, mime: file.type || "application/octet-stream" }));
+        for (let offset = 0; offset < file.size; offset += CHUNK_SIZE) {
+          await waitForBuffer(channel);
+          const buffer = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
+          channel.send(buffer);
+          overall += buffer.byteLength;
+          setProgress("send", "Sending " + file.name, total ? overall / total * 100 : 100);
+        }
+        channel.send(JSON.stringify({ type: "file-end" }));
+      }
+      notice("send-notice", "Transfer sent. You can safely close this tab after the receiver saves the files.");
+      setProgress("send", "Transfer complete", 100);
+    } catch (e) {
+      notice("send-notice", "Transfer stopped: " + e.message, true);
+    } finally { transferBusy = false; }
+  }
+  function configureReceiverChannel(dc) {
+    dc.binaryType = "arraybuffer";
+    dc.onopen = () => notice("receive-notice", "Connected! Ready to receive files.");
+    dc.onmessage = event => {
+      if (typeof event.data === "string") {
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+        if (msg.type === "file-start") {
+          receivedFile = { name: msg.name || "shared-file", size: msg.size || 0, mime: msg.mime || "application/octet-stream", chunks: [], received: 0 };
+          setProgress("receive", "Receiving " + receivedFile.name, 0);
+        } else if (msg.type === "file-end" && receivedFile) {
+          const blob = new Blob(receivedFile.chunks, { type: receivedFile.mime });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url; a.download = receivedFile.name; a.className = "download-link";
+          a.textContent = "↓ Save " + receivedFile.name;
+          const box = document.getElementById("receive-session");
+          box.appendChild(a);
+          box.classList.remove("hidden");
+          setProgress("receive", "Received " + receivedFile.name, 100);
+          notice("receive-notice", "File received. Tap its save button to download it.");
+          receivedFile = null;
+          setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
+        }
+      } else if (receivedFile) {
+        receivedFile.chunks.push(event.data);
+        receivedFile.received += event.data.byteLength;
+        setProgress("receive", "Receiving " + receivedFile.name, receivedFile.size ? receivedFile.received / receivedFile.size * 100 : 100);
+      }
+    };
+    dc.onerror = () => notice("receive-notice", "Transfer channel error. Please retry.", true);
+  }
+  function closeSession() {
+    if (socket) { try { socket.close(); } catch {} socket = null; }
+    if (pc) { try { pc.close(); } catch {} pc = null; }
+    channel = null; remoteCandidates = []; transferBusy = false;
+  }
+
+  tabs.forEach(tab => tab.addEventListener("click", () => {
+    const isSend = tab.dataset.mode === "send";
+    tabs.forEach(item => {
+      const active = item === tab;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", String(active));
+    });
+    sendPanel.classList.toggle("hidden", !isSend);
+    receivePanel.classList.toggle("hidden", isSend);
+  }));
+  fileInput.addEventListener("change", () => {
+    files = [...fileInput.files];
+    selected.innerHTML = "";
+    files.forEach(file => {
+      const item = document.createElement("div");
+      item.className = "file-list-item";
+      const size = file.size < 1048576 ? (file.size / 1024).toFixed(1) + " KB" : (file.size / 1048576).toFixed(1) + " MB";
+      item.textContent = file.name + " · " + size;
+      selected.appendChild(item);
+    });
+    sendButton.disabled = files.length === 0;
+  });
+  const dropzone = document.querySelector(".dropzone");
+  ["dragenter", "dragover"].forEach(name => dropzone.addEventListener(name, event => { event.preventDefault(); dropzone.classList.add("file-drop-active"); }));
+  ["dragleave", "drop"].forEach(name => dropzone.addEventListener(name, event => { event.preventDefault(); dropzone.classList.remove("file-drop-active"); }));
+  dropzone.addEventListener("drop", event => {
+    const incoming = [...event.dataTransfer.files];
+    if (incoming.length) {
+      const transfer = new DataTransfer();
+      incoming.forEach(file => transfer.items.add(file));
+      fileInput.files = transfer.files;
+      fileInput.dispatchEvent(new Event("change"));
+    }
+  });
+  codeInputs.forEach((input, index) => {
+    input.addEventListener("input", () => {
+      input.value = input.value.replace(/\D/g, "").slice(0, 1);
+      if (input.value && codeInputs[index + 1]) codeInputs[index + 1].focus();
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key === "Backspace" && !input.value && codeInputs[index - 1]) codeInputs[index - 1].focus();
+    });
+    input.addEventListener("paste", event => {
+      const digits = (event.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 6);
+      if (digits) {
+        event.preventDefault();
+        codeInputs.forEach((box, i) => box.value = digits[i] || "");
+        codeInputs[Math.min(digits.length, 5)].focus();
+      }
+    });
+  });
+  sendButton.addEventListener("click", async () => {
+    if (!files.length) return;
+    closeSession(); role = "sender"; roomCode = makeCode();
+    sendButton.disabled = true; sendButton.textContent = "Creating room…";
+    try {
+      await openSocket(role, roomCode);
+      createPeerConnection();
+      showSession("send", '<div class="session-title">SHARE THIS CODE WITH YOUR OTHER DEVICE</div><div class="share-code">' + roomCode + '</div><div class="session-actions"><button class="mini-button" id="copy-code">Copy code</button><button class="mini-button" id="cancel-send">Cancel</button></div><div class="status-line">Waiting for receiver to connect…</div>');
+      document.getElementById("copy-code").addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(roomCode); notice("send-notice", "Sharing code copied."); }
+        catch { notice("send-notice", "Please copy the six-digit code manually."); }
+      });
+      document.getElementById("cancel-send").addEventListener("click", () => { closeSession(); document.getElementById("send-session").classList.add("hidden"); sendButton.disabled = false; sendButton.innerHTML = 'Create sharing code <span>→</span>'; });
+      sendButton.classList.add("hidden");
+    } catch (error) {
+      notice("send-notice", error.message, true);
+      sendButton.disabled = false; sendButton.innerHTML = 'Create sharing code <span>→</span>';
+    }
+  });
+  receiveButton.addEventListener("click", async () => {
+    const code = codeInputs.map(input => input.value).join("");
+    if (!/^\d{6}$/.test(code)) { notice("receive-notice", "Please enter all six digits of the sharing code.", true); return; }
+    closeSession(); role = "receiver"; roomCode = code;
+    receiveButton.disabled = true; receiveButton.textContent = "Connecting…";
+    try {
+      await openSocket(role, roomCode);
+      createPeerConnection();
+      showSession("receive", '<div class="session-title">PAIRING CODE ACCEPTED</div><div class="status-line">Waiting for the sender…</div>');
+      receiveButton.classList.add("hidden");
+    } catch (error) {
+      notice("receive-notice", error.message, true);
+      receiveButton.disabled = false; receiveButton.innerHTML = 'Connect <span>→</span>';
+    }
+  });
+  window.addEventListener("beforeunload", closeSession);
+})();
