@@ -18,6 +18,7 @@
   let channel = null;
   let remoteCandidates = [];
   let pendingSignals = [];
+  let turnStatus = "TURN status not checked";
   let roomCode = "";
   let receivedFile = null;
   let transferBusy = false;
@@ -98,9 +99,13 @@
       const data = await response.json();
       if (!Array.isArray(data.iceServers) || !data.iceServers.length) throw new Error("Invalid TURN credentials response");
       iceServers = data.iceServers;
-      noteDiagnostic("TURN credentials loaded; expiry=" + data.expiresAt);
+      const turnEntry = iceServers.find(server => server.username && server.credential && server.urls);
+      if (!turnEntry) throw new Error("Turnix response has no authenticated TURN server entry");
+      turnStatus = "TURN credentials loaded; TURN URLs=" + (Array.isArray(turnEntry.urls) ? turnEntry.urls.length : 1) + "; expiry=" + data.expiresAt;
+      noteDiagnostic(turnStatus);
     } catch (error) {
-      noteDiagnostic("TURN unavailable; using STUN-only fallback: " + error.message);
+      turnStatus = "TURN unavailable; STUN-only fallback: " + error.message;
+      noteDiagnostic(turnStatus);
     }
     noteDiagnostic("PeerConnection created; ICE server entries=" + iceServers.length + "; policy=all");
     pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: "all" });
@@ -120,7 +125,7 @@
       const id = role === "sender" ? "send-notice" : "receive-notice";
       noteDiagnostic("Peer connection=" + state);
       if (state === "connected") notice(id, "Devices connected. Direct transfer is ready.");
-      if (state === "failed") notice(id, "Direct connection failed. " + candidateSummary(), true);
+      if (state === "failed") notice(id, "Direct connection failed. " + candidateSummary() + " | " + turnStatus, true);
       if (state === "disconnected") notice(id, "Connection interrupted. Keep both devices online.", true);
     };
     if (role === "sender") {
