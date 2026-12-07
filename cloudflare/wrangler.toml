@@ -6,6 +6,7 @@ compatibility_date = "2026-12-07"
 name = "ROOMS"
 class_name = "TransferRoom"
 
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TransferRoom"]
