@@ -95,8 +95,10 @@
       endpoint.search = "";
       endpoint.searchParams.set("code", roomCode);
       const response = await fetch(endpoint.toString(), { cache: "no-store" });
-      if (!response.ok) throw new Error("TURN credentials unavailable (HTTP " + response.status + ")");
-      const data = await response.json();
+      let data = {};
+      try { data = await response.json(); } catch {}
+      if (!response.ok) throw new Error("TURN credentials unavailable (HTTP " + response.status + "): " + (data.error || data.message || "Worker returned an unspecified error"));
+
       if (!Array.isArray(data.iceServers) || !data.iceServers.length) throw new Error("Invalid TURN credentials response");
       iceServers = data.iceServers;
       const turnEntry = iceServers.find(server => server.username && server.credential && server.urls);
