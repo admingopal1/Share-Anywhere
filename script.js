@@ -258,7 +258,7 @@
         try { await navigator.clipboard.writeText(roomCode); notice("send-notice", "Sharing code copied."); }
         catch { notice("send-notice", "Please copy the six-digit code manually."); }
       });
-      document.getElementById("cancel-send").addEventListener("click", () => { closeSession(); document.getElementById("send-session").classList.add("hidden"); sendButton.disabled = false; sendButton.innerHTML = 'Create sharing code <span>→</span>'; });
+      document.getElementById("cancel-send").addEventListener("click", () => { closeSession(); document.getElementById("send-session").classList.add("hidden"); sendButton.disabled = false; sendButton.classList.remove("hidden"); sendButton.innerHTML = 'Create sharing code <span>→</span>'; });
       sendButton.classList.add("hidden");
     } catch (error) {
       notice("send-notice", error.message, true);
