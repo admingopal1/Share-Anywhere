@@ -32,14 +32,18 @@
       <div class="mode-panel" id="send-panel">
         <label class="dropzone" for="file-input"><span class="upload-icon">↑</span><strong>Choose files to send</strong><span>or drag and drop them here</span><small>Any file type · Select one or more files</small><input id="file-input" type="file" multiple hidden></label>
         <div class="selected-files" id="selected-files" aria-live="polite"></div>
-        <button class="action-button" id="send-button" disabled>Continue <span>→</span></button>
-        <p class="notice" id="send-notice">File transfer connection is not enabled yet. This is the first website preview.</p>
+        <button class="action-button" id="send-button" disabled>Create sharing code <span>→</span></button>
+        <div id="send-session" class="session-box hidden" aria-live="polite"></div>
+        <div id="send-progress" class="progress-wrap hidden"><div class="progress-label"><span id="send-progress-label">Preparing transfer</span><span id="send-progress-percent">0%</span></div><div class="progress-track"><div id="send-progress-bar"></div></div></div>
+        <p class="notice" id="send-notice">Files are sent directly between connected devices. Keep this tab open during transfer.</p>
       </div>
       <div class="mode-panel hidden" id="receive-panel">
         <div class="receive-icon">⌁</div><h3>Have a sharing code?</h3><p class="muted">Enter the code shown on the sending device.</p>
         <div class="code-inputs" aria-label="Six digit sharing code"><input inputmode="numeric" maxlength="1" aria-label="Digit 1"><input inputmode="numeric" maxlength="1" aria-label="Digit 2"><input inputmode="numeric" maxlength="1" aria-label="Digit 3"><span class="code-dash">—</span><input inputmode="numeric" maxlength="1" aria-label="Digit 4"><input inputmode="numeric" maxlength="1" aria-label="Digit 5"><input inputmode="numeric" maxlength="1" aria-label="Digit 6"></div>
         <button class="action-button" id="receive-button">Connect <span>→</span></button>
-        <p class="notice" id="receive-notice">Code pairing will become active after the transfer service is connected.</p>
+        <div id="receive-session" class="session-box hidden" aria-live="polite"></div>
+        <div id="receive-progress" class="progress-wrap hidden"><div class="progress-label"><span id="receive-progress-label">Waiting for files</span><span id="receive-progress-percent">0%</span></div><div class="progress-track"><div id="receive-progress-bar"></div></div></div>
+        <p class="notice" id="receive-notice">Enter the six-digit code from the sending device.</p>
       </div>
       <div class="card-foot"><span>✧ Your files stay on your devices</span><span>Built for simple sharing</span></div>
     </section>
@@ -47,6 +51,7 @@
     <section class="about-strip" id="about"><div><div class="eyebrow small">SHARE WITHOUT THE FUSS</div><h2>One simple place<br>to share your files.</h2></div><p>Share Anywhere is being built to make moving files between your own devices feel easy. Open the site, connect, and share.</p></section>
   </main>
   <footer><a class="brand footer-brand" href="#"><span class="brand-mark">↗</span><span>Share<span class="brand-light">Anywhere</span></span></a><span>Share Files. Anywhere. Anytime.</span><span>© 2026 Share Anywhere</span></footer>
+  <script src="config.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
