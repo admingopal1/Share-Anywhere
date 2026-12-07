@@ -1,4 +1,4 @@
-name = "share-anywhere-signal"
+name = "share-anywhere-signaling"
 main = "worker.js"
 compatibility_date = "2026-12-07"
 
