@@ -5,9 +5,6 @@ export class TransferRoom {
   }
 
   async fetch(request) {
-    if (request.headers.get("Upgrade") !== "websocket") {
-      return new Response("WebSocket upgrade required", { status: 426 });
-    }
     const url = new URL(request.url);
     if (url.pathname === "/_turn-authorization" && request.method === "POST") {
       const peers = this.state.getWebSockets("peer");
@@ -112,7 +109,7 @@ export default {
     if (url.pathname === "/turn-credentials") {
       if (request.method !== "GET") return Response.json({ error: "Method not allowed" }, { status: 405, headers: corsHeaders });
       const code = url.searchParams.get("code") || "";
-      if (!/^\\d{6}$/.test(code)) return Response.json({ error: "A six-digit room code is required" }, { status: 400, headers: corsHeaders });
+      if (!/^\d{6}$/.test(code)) return Response.json({ error: "A six-digit room code is required" }, { status: 400, headers: corsHeaders });
       if (!env.TURNIX_API_TOKEN) return Response.json({ error: "TURN service is not configured" }, { status: 503, headers: corsHeaders });
       const id = env.ROOMS.idFromName(code);
       const room = env.ROOMS.get(id);
