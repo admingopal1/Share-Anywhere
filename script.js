@@ -2,7 +2,7 @@
 (() => {
   const SIGNAL_URL = window.SHARE_SIGNALING_URL || "";
   const CHUNK_SIZE = 64 * 1024;
-  const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+  const STUN_ONLY = [{ urls: "stun:stun.l.google.com:19302" }];
   const tabs = document.querySelectorAll(".tab");
   const sendPanel = document.getElementById("send-panel");
   const receivePanel = document.getElementById("receive-panel");
@@ -17,6 +17,7 @@
   let pc = null;
   let channel = null;
   let remoteCandidates = [];
+  let pendingSignals = [];
   let roomCode = "";
   let receivedFile = null;
   let transferBusy = false;
@@ -84,9 +85,25 @@
       });
     });
   }
-  function createPeerConnection() {
-    noteDiagnostic("PeerConnection created; ICE servers: Google STUN only");
-    pc = new RTCPeerConnection(RTC_CONFIG);
+  async function createPeerConnection() {
+    let iceServers = STUN_ONLY;
+    try {
+      const endpoint = new URL(SIGNAL_URL);
+      endpoint.protocol = "https:";
+      endpoint.pathname = "/turn-credentials";
+      endpoint.search = "";
+      endpoint.searchParams.set("code", roomCode);
+      const response = await fetch(endpoint.toString(), { cache: "no-store" });
+      if (!response.ok) throw new Error("TURN credentials unavailable (HTTP " + response.status + ")");
+      const data = await response.json();
+      if (!Array.isArray(data.iceServers) || !data.iceServers.length) throw new Error("Invalid TURN credentials response");
+      iceServers = data.iceServers;
+      noteDiagnostic("TURN credentials loaded; expiry=" + data.expiresAt);
+    } catch (error) {
+      noteDiagnostic("TURN unavailable; using STUN-only fallback: " + error.message);
+    }
+    noteDiagnostic("PeerConnection created; ICE server entries=" + iceServers.length + "; policy=all");
+    pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: "all" });
     pc.onicegatheringstatechange = () => noteDiagnostic("ICE gathering=" + pc.iceGatheringState);
     pc.oniceconnectionstatechange = () => noteDiagnostic("ICE connection=" + pc.iceConnectionState);
     pc.onicecandidate = event => {
@@ -112,6 +129,9 @@
     } else {
       pc.ondatachannel = event => { channel = event.channel; configureReceiverChannel(channel); };
     }
+    const queued = pendingSignals;
+    pendingSignals = [];
+    for (const raw of queued) await handleSignal(raw);
   }
   async function startOffer() {
     if (!pc || pc.signalingState !== "stable") return;
@@ -123,6 +143,11 @@
     let msg;
     try { msg = JSON.parse(raw); } catch { noteDiagnostic("Received invalid signaling message"); return; }
     noteDiagnostic("Signaling message received=" + (msg.type || "unknown"));
+    if (!pc && ["offer", "answer", "ice"].includes(msg.type)) {
+      pendingSignals.push(raw);
+      noteDiagnostic("Queued negotiation message until peer connection is ready");
+      return;
+    }
     const noticeId = role === "sender" ? "send-notice" : "receive-notice";
     if (msg.type === "peer-joined" && role === "sender") {
       notice(noticeId, "Receiver joined. Establishing secure device connection…");
@@ -229,7 +254,7 @@
   function closeSession() {
     if (socket) { try { socket.close(); } catch {} socket = null; }
     if (pc) { try { pc.close(); } catch {} pc = null; }
-    channel = null; remoteCandidates = []; transferBusy = false;
+    channel = null; remoteCandidates = []; pendingSignals = []; transferBusy = false;
   }
 
   tabs.forEach(tab => tab.addEventListener("click", () => {
